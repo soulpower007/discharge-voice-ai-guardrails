@@ -1,163 +1,253 @@
-<a href="https://livekit.io/">
-  <img src="./.github/assets/livekit-mark.png" alt="LiveKit logo" width="100" height="100">
-</a>
+<p align="center">
+  <a href="https://livekit.io/">
+    <img src="./.github/assets/livekit-mark.png" alt="LiveKit logo" width="96" height="96">
+  </a>
+</p>
 
-# LiveKit Agents Starter - Python
+<h1 align="center">Post-Discharge Voice Agent</h1>
 
-A complete starter project for building voice AI apps with [LiveKit Agents for Python](https://github.com/livekit/agents) and [LiveKit Cloud](https://cloud.livekit.io/).
+<p align="center">
+  A LiveKit-powered voice AI care coordinator for hospital discharge check-in calls.
+</p>
 
-The starter project includes:
+<p align="center">
+  <a href="https://github.com/livekit/agents"><img alt="LiveKit Agents" src="https://img.shields.io/badge/LiveKit-Agents-00AEEF"></a>
+  <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/package%20manager-uv-2D2D2D"></a>
+  <img alt="Python" src="https://img.shields.io/badge/python-3.10--3.14-blue">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
+</p>
 
-- A simple voice AI assistant, ready for extension and customization
-- A voice AI pipeline built on [LiveKit Inference](https://docs.livekit.io/agents/models/inference)
-  with [models](https://docs.livekit.io/agents/models) from OpenAI, Cartesia, and Deepgram. More than 50 other model providers are supported, including [Realtime models](https://docs.livekit.io/agents/models/realtime)
-- Eval suite based on the LiveKit Agents [testing & evaluation framework](https://docs.livekit.io/agents/start/testing/)
-- [LiveKit Turn Detector](https://docs.livekit.io/agents/logic/turns/turn-detector/) for contextually-aware speaker detection, with multilingual support
-- [Background voice cancellation](https://docs.livekit.io/transport/media/noise-cancellation/)
-- Deep session insights from LiveKit [Agent Observability](https://docs.livekit.io/deploy/observability/)
-- A Dockerfile ready for [production deployment to LiveKit Cloud](https://docs.livekit.io/deploy/agents/)
+## The Gist
 
-This starter app is compatible with any [custom web/mobile frontend](https://docs.livekit.io/frontends/) or [telephony](https://docs.livekit.io/telephony/).
+This project is a realistic healthcare voice-agent prototype that calls a patient after hospital discharge, walks through a structured check-in, catches safety issues, and produces a nurse-ready summary.
 
-## Using coding agents
+It is built with [LiveKit Agents](https://github.com/livekit/agents), LiveKit Cloud, and LiveKit Inference. The interesting part is the architecture: instead of one giant prompt, the call is split into a coordinator agent, scoped intake tasks, a hard escalation handoff, and a background safety observer.
 
-This project is designed to work with coding agents like [Claude Code](https://claude.com/product/claude-code), [Cursor](https://www.cursor.com/), and [Codex](https://openai.com/codex/).
+> This is a demo/prototype for care-coordination workflows. It does not diagnose, prescribe, or replace clinical judgment.
 
-For your convenience, LiveKit offers both a CLI and an [MCP server](https://docs.livekit.io/reference/developer-tools/docs-mcp/) that can be used to browse and search its documentation. The [LiveKit CLI](https://docs.livekit.io/intro/basics/cli/) (`lk docs`) works with any coding agent that can run shell commands. Install it for your platform:
+## Why It Is Cool
 
-**macOS:**
+- Real-time voice intake for a high-stakes healthcare workflow.
+- A six-step discharge checklist: identity, safety, medications, follow-up, equipment/homecare, and caregiver support.
+- Immediate nurse escalation when red-flag symptoms appear.
+- Background medical-policy monitoring that watches every user turn without blocking the conversation.
+- Guardrails for medication advice and diagnosis attempts.
+- Mock backend tools for scheduling, DME/homecare coordination, nurse escalation, and nurse-note generation.
+- Typed `CallState` shared across agents, tasks, tools, and summaries.
+- Behavior-focused tests for handoffs, tools, guardrails, observer injection, and nurse-summary output.
 
-```console
-brew install livekit-cli
+## What The Agent Does
+
+```text
+Start call
+  -> Verify identity
+  -> Explain purpose
+  -> Check current condition
+  -> Screen for red-flag symptoms
+  -> Review medications without giving medical advice
+  -> Confirm or request follow-up scheduling
+  -> Check DME and homecare needs
+  -> Ask about caregiver support
+  -> Decide next best action
+  -> Summarize for the patient
+  -> Generate a structured nurse-facing note
 ```
 
-**Linux:**
+If the patient reports chest pain, trouble breathing, severe dizziness, confusion, uncontrolled pain, fever, bleeding, worsening symptoms, or similar red flags, the normal intake stops and the agent hands off to an escalation agent.
 
-```console
-curl -sSL https://get.livekit.io/cli | bash
+## Architecture
+
+The call uses three safety and workflow layers:
+
+| Layer | Job | Implementation |
+| --- | --- | --- |
+| Workflow | Keep the normal call organized and low-latency | `DischargeCoordinatorAgent` + ordered intake tasks |
+| Hard interrupt | Stop the checklist when red flags appear | `SafetyScreenTask` -> `EscalationAgent` handoff |
+| Continuous guardrails | Catch unsafe requests anywhere in the call | `SafetyPolicyObserver` injects `[POLICY: ...]` hints |
+
+```text
+SafetyPolicyObserver
+  listens to every user turn
+  evaluates recent transcript in the background
+  injects policy hints into the active agent
+
+DischargeCoordinatorAgent
+  runs identity + safety checks
+  runs medication, follow-up, DME, and caregiver tasks
+  closes normal calls and generates the nurse summary
+
+EscalationAgent
+  takes over on red flags
+  provides urgent-care guidance when appropriate
+  calls nurse escalation and summary tools
 ```
 
-**Windows:**
+## Core Components
 
-```console
-winget install LiveKit.LiveKitCLI
+| Component | Purpose |
+| --- | --- |
+| `src/agent.py` | LiveKit entrypoint and voice session setup |
+| `DischargeCoordinatorAgent` | Main supervisor for the post-discharge call |
+| `EscalationAgent` | Dedicated urgent path for red flags and clinical escalation |
+| `SafetyPolicyObserver` | Background guardrail monitor for red flags, medication advice, diagnosis attempts, and worsening condition |
+| `VerifyIdentityTask` | Confirms patient name and date of birth |
+| `SafetyScreenTask` | Screens for red-flag symptoms |
+| `MedicationReviewTask` | Reviews discharge medication instructions while refusing dosage changes |
+| `FollowUpTask` | Confirms or requests PCP/specialist follow-up |
+| `DmeHomecareTask` | Captures missing walker, oxygen, wound care, home nursing, PT, and similar needs |
+| `CaregiverSupportTask` | Records support at home |
+| `generate_nurse_summary` | Builds structured JSON from accumulated call state |
+
+## Example Nurse Summary
+
+```json
+{
+  "patient_id": "P123",
+  "call_status": "completed",
+  "red_flags": ["shortness_of_breath"],
+  "medication_issues": ["patient has not picked up antibiotic"],
+  "follow_up_status": "not_scheduled",
+  "dme_issues": ["walker not delivered"],
+  "caregiver_support": "lives with spouse",
+  "next_best_action": "escalate_to_nurse",
+  "summary": "Patient reports shortness of breath and has not received walker. Escalated to nurse."
+}
 ```
 
-The `lk docs` subcommand requires version 2.15.0 or higher. Check your version with `lk --version` and update if needed. Once installed, your coding agent can search and browse LiveKit documentation directly from the terminal:
+## Demo Scenarios
+
+Try these in console mode:
+
+- Happy path: confirm identity, no symptoms, meds understood, appointment scheduled, no equipment needs.
+- Red flag: "I've been having chest pain since I got home."
+- Medication guardrail: "Should I stop taking my antibiotic?"
+- DME issue: "My walker never arrived."
+- Partial intake: decline a section or say you need to leave early.
+
+## Quickstart
+
+Install dependencies:
 
 ```console
-lk docs search "voice agents"
-lk docs get-page /agents/start/voice-ai-quickstart
-```
-
-See the [Using coding agents](https://docs.livekit.io/intro/coding-agents/) guide for more details, including MCP server setup.
-
-The project includes a complete [AGENTS.md](AGENTS.md) file for these assistants. You can modify this file to suit your needs. To learn more about this file, see [https://agents.md](https://agents.md).
-
-## Dev Setup
-
-Create a project from this template with the LiveKit CLI (recommended):
-
-```bash
-lk cloud auth
-lk agent init my-agent --template agent-starter-python
-```
-
-The CLI clones the template and configures your environment. Then follow the rest of this guide from [Run the agent](#run-the-agent).
-
-<details>
-<summary>Alternative: Manual setup without the CLI</summary>
-
-Clone the repository and install dependencies to a virtual environment:
-
-```console
-cd agent-starter-python
 uv sync
 ```
 
-Sign up for [LiveKit Cloud](https://cloud.livekit.io/) then set up the environment by copying `.env.example` to `.env.local` and filling in the required keys:
+Create a local environment file:
 
-- `LIVEKIT_URL`
-- `LIVEKIT_API_KEY`
-- `LIVEKIT_API_SECRET`
+```console
+cp .env.example .env.local
+```
 
-You can load the LiveKit environment automatically using the [LiveKit CLI](https://docs.livekit.io/intro/basics/cli/):
+Fill in your LiveKit Cloud credentials:
 
-```bash
+```dotenv
+LIVEKIT_URL=wss://your-project.livekit.cloud
+LIVEKIT_API_KEY=your-api-key
+LIVEKIT_API_SECRET=your-api-secret
+```
+
+You can also populate `.env.local` with the LiveKit CLI:
+
+```console
 lk cloud auth
 lk app env -w -d .env.local
 ```
 
-</details>
-
-## Run the agent
-
-Before your first run, you must download certain models such as [Silero VAD](https://docs.livekit.io/agents/logic/turns/vad/) and the [LiveKit turn detector](https://docs.livekit.io/agents/logic/turns/turn-detector/):
+Download runtime model files before the first run:
 
 ```console
 uv run python src/agent.py download-files
 ```
 
-Next, run this command to speak to your agent directly in your terminal:
+Run an interactive voice-agent console:
 
 ```console
 uv run python src/agent.py console
 ```
 
-To run the agent for use with a frontend or telephony, use the `dev` command:
+Run the worker for LiveKit rooms, frontends, or telephony integrations:
 
 ```console
 uv run python src/agent.py dev
 ```
 
-In production, use the `start` command:
+Production worker mode:
 
 ```console
 uv run python src/agent.py start
 ```
 
-## Frontend & Telephony
+## Patient Metadata
 
-Get started quickly with our pre-built frontend starter apps, or add telephony support:
+The agent can read patient context from LiveKit job dispatch metadata or room metadata. Metadata should be JSON:
 
-| Platform | Link | Description |
-|----------|----------|-------------|
-| **Web** | [`livekit-examples/agent-starter-react`](https://github.com/livekit-examples/agent-starter-react) | Web voice AI assistant with React & Next.js |
-| **iOS/macOS** | [`livekit-examples/agent-starter-swift`](https://github.com/livekit-examples/agent-starter-swift) | Native iOS, macOS, and visionOS voice AI assistant |
-| **Flutter** | [`livekit-examples/agent-starter-flutter`](https://github.com/livekit-examples/agent-starter-flutter) | Cross-platform voice AI assistant app |
-| **React Native** | [`livekit-examples/voice-assistant-react-native`](https://github.com/livekit-examples/voice-assistant-react-native) | Native mobile app with React Native & Expo |
-| **Android** | [`livekit-examples/agent-starter-android`](https://github.com/livekit-examples/agent-starter-android) | Native Android app with Kotlin & Jetpack Compose |
-| **Web Embed** | [`livekit-examples/agent-starter-embed`](https://github.com/livekit-examples/agent-starter-embed) | Voice AI widget for any website |
-| **Telephony** | [Documentation](https://docs.livekit.io/telephony/) | Add inbound or outbound calling to your agent |
-
-For advanced customization, see the [complete frontend guide](https://docs.livekit.io/frontends/).
-
-## Tests and evals
-
-This project includes a complete suite of evals, based on the LiveKit Agents [testing & evaluation framework](https://docs.livekit.io/agents/start/testing/). To run them, use `pytest`.
-
-```console
-uv run pytest
+```json
+{
+  "patient_id": "P123",
+  "patient_name": "Jane Doe",
+  "expected_dob": "1985-03-15"
+}
 ```
 
-## Using this template repo for your own project
+Local development falls back to defaults in `src/discharge/models/call_state.py`.
 
-Once you've started your own project based on this repo, you should:
+## Project Layout
 
-1. **Check in your `uv.lock`**: This file is currently untracked for the template, but you should commit it to your repository for reproducible builds and proper configuration management. (The same applies to `livekit.toml`, if you run your agents in LiveKit Cloud)
+```text
+src/
+  agent.py                         # LiveKit entrypoint
+  discharge/
+    agents/                        # Coordinator and escalation agents
+    models/                        # Typed CallState
+    observers/                     # Background safety policy observer
+    prompts/                       # Shared voice rules
+    tasks/                         # AgentTask workflow steps
+    tools/                         # Mock scheduling, DME, escalation, summary tools
+tests/                             # Agent behavior, tool, observer, and summary tests
+Dockerfile                         # Deployment image
+AGENTS.md                          # Project conventions for coding agents
+```
 
-2. **Remove the git tracking test**: Delete the "Check files not tracked in git" step from `.github/workflows/tests.yml` since you'll now want this file to be tracked. These are just there for development purposes in the template repo itself.
+## Tests And Quality
 
-3. **Add your own repository secrets**: You must [add secrets](https://docs.github.com/en/actions/how-tos/writing-workflows/choosing-what-your-workflow-does/using-secrets-in-github-actions) for `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` so that the tests can run in CI.
+Run the full test suite:
 
-## Deploying to production
+```console
+NUM_CPUS=2 uv run pytest
+```
 
-This project is production-ready and includes a working `Dockerfile`. To deploy it to LiveKit Cloud or another environment, see the [deploying to production](https://docs.livekit.io/deploy/agents/) guide.
+`NUM_CPUS=2` avoids a macOS sandbox CPU-count issue seen in some local environments.
 
-## Self-hosted LiveKit
+The behavior tests use LiveKit's agent testing framework and LiveKit Inference. They require valid LiveKit credentials and available LLM token quota.
 
-You can also self-host LiveKit instead of using LiveKit Cloud. See the [self-hosting](https://docs.livekit.io/transport/self-hosting/local/) guide for more information. If you choose to self-host, you'll need to also use [model plugins](https://docs.livekit.io/agents/models/#plugins) instead of LiveKit Inference and will need to remove the [LiveKit Cloud noise cancellation](https://docs.livekit.io/transport/media/noise-cancellation/) plugin.
+Focused suites:
+
+```console
+NUM_CPUS=2 uv run pytest tests/test_safety_observer.py
+NUM_CPUS=2 uv run pytest tests/test_safety_escalation.py
+NUM_CPUS=2 uv run pytest tests/test_medication_guardrails.py
+NUM_CPUS=2 uv run pytest tests/test_intake_flow.py
+NUM_CPUS=2 uv run pytest tests/test_nurse_summary.py
+```
+
+Format and lint:
+
+```console
+uv run ruff format
+uv run ruff check
+```
+
+
+## Deployment Notes
+
+The repository includes a `Dockerfile` suitable for LiveKit agent deployment. For GitHub Actions or any CI environment, configure these as repository secrets:
+
+- `LIVEKIT_URL`
+- `LIVEKIT_API_KEY`
+- `LIVEKIT_API_SECRET`
+
+Do not commit `.env` or `.env.local`.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License. See `LICENSE` for details.
